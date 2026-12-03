@@ -1,1 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Love Heart</title>
+<style>
+:root{--bg:#060208;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg)}
+body{display:flex;align-items:center;justify-content:center}
+canvas{max-width:100%;max-height:100%;aspect-ratio:1;background:var(--bg);cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="800" title="Click to replay"></canvas>
+<script>
+const SC=21,OY=20,DURATION=10000,TICK=16,ANIM=42,LIFT=34,GAP=7,SIZES=[9,10,11,12];
+const FONT="Arial, 'Noto Sans', sans-serif",BG=[6/255,2/255,8/255],FLASH=[1,.78,.78];
+const PHRASES=["I love you","Seni seviyorum","Te amo","Je t'aime","Ich liebe dich","Ti amo","Eu te amo","Я тебя люблю","사랑해","愛してる","我爱你","मैं तुमसे प्यार करता हूँ","Σ' αγαπώ","Ik hou van jou","Jag älskar dig","Kocham cię","ฉันรักเธอ","Anh yêu em","Aku cinta kamu","Я тебе кохаю"];
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+const mix=(a,b,k)=>a.map((p,i)=>p+(b[i]-p)*k),dim=(c,k)=>c.map(v=>v*k);
+const clamp=v=>Math.max(0,Math.min(1,v));
+const hx=c=>"rgb("+c.map(v=>Math.round(clamp(v)*255)).join(",")+")";
+const fnt=s=>`bold ${s}pt ${FONT}`;
+let seed=11;
+function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const uni=(a,b)=>a+rnd()*(b-a),pick=a=>a[Math.floor(rnd()*a.length)];
+function heart(a){const x=16*Math.sin(a)**3,y=13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a);return[x*SC,y*SC+OY]}
+const POLY=Array.from({length:720},(_,i)=>heart(2*Math.PI*i/720));
+const EDGES=POLY.map((p,i)=>[p,POLY[(i+1)%720]]);
+const YMAX=Math.max(...POLY.map(p=>p[1])),YMIN=Math.min(...POLY.map(p=>p[1])),CY=(YMAX+YMIN)/2;
+function spans(y){const xs=[];for(const[[x1,y1],[x2,y2]]of EDGES)if((y1<=y&&y<y2)||(y2<=y&&y<y1))xs.push(x1+(y-y1)*(x2-x1)/(y2-y1));xs.sort((a,b)=>a-b);const o=[];for(let i=0;i+1<xs.length;i+=2)o.push([xs[i],xs[i+1]]);return o}
+function intersect(A,B){const o=[];for(const a of A)for(const b of B){const lo=Math.max(a[0],b[0]),hi=Math.min(a[1],b[1]);if(hi-lo>14)o.push([lo,hi])}return o}
+const radius=(x,y)=>Math.hypot(x/(16*SC),(y-CY)/(14.5*SC));
 
+function build(){
+  let queue=[];const next=()=>{if(!queue.length){queue=PHRASES.slice();for(let i=queue.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}}return queue.pop()};
+  const rowH=Math.ceil(12*96/72*1.2)+4,half=rowH/2,placed=[];
+  for(let y=YMAX-half;y>YMIN+half;y-=rowH){
+    for(let[lo,hi]of intersect(spans(y+half),spans(y-half))){
+      lo+=4;hi-=4;let cur=lo+uni(0,8);const line=[];
+      for(;;){
+        let fit=null;
+        for(let k=0;k<10;k++){const text=next(),size=pick(SIZES);ctx.font=fnt(size);const w=ctx.measureText(text).width;if(cur+w<=hi){fit=[text,size,w];break}}
+        if(!fit)break;
+        const[text,size,w]=fit;line.push([cur+w/2,text,size,w]);cur+=w+GAP;
+      }
+      if(!line.length)continue;
+      if(line.length>1){const left=hi-(line[line.length-1][0]+line[line.length-1][3]/2);line.forEach((it,i)=>it[0]+=left*i/(line.length-1))}
+      else line[0][0]=(lo+hi)/2;
+      line.forEach(([x,text,size],i)=>placed.push({x,y,text,size,edge:i==0||i==line.length-1}));
+    }
+  }
+  const wine=[.58,0,.09],crimson=[.9,.05,.14],blood=[.98,.1,.16];
+  for(const p of placed){
+    const rad=Math.min(1,radius(p.x,p.y));
+    let b=mix(wine,crimson,.25+.75*rad);
+    b=mix(b,blood,uni(0,.35)+(p.edge?.3:0));
+    p.color=b.map(v=>Math.min(1,v));p.rad=rad;
+  }
+  const edges=placed.filter(p=>p.edge),inner=placed.filter(p=>!p.edge);
+  const ang=p=>((Math.atan2(p.x,p.y-CY)%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+  edges.sort((a,b)=>ang(a)-ang(b));
+  inner.sort((a,b)=>(-a.rad+uni(0,.08))-(-b.rad+uni(0,.08)));
+  return edges.concat(inner);
+}
+
+let ORDER,start,shimmer;
+function reset(){seed=11;ORDER=build();ORDER.forEach(p=>{p.dx=uni(-10,10);p.t0=null});start=performance.now();shimmer=null}
+function text(t,x,y,size,col){ctx.font=fnt(size);ctx.fillStyle=hx(col);ctx.fillText(t,x,y)}
+let lastShim=0;
+function frame(now){
+  ctx.fillStyle=hx(BG);ctx.fillRect(0,0,800,800);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  const N=ORDER.length,spawned=Math.min(N,Math.floor((now-start)/DURATION*N));
+  let allDone=spawned>=N;
+  if(now-lastShim>140&&allDone){shimmer={i:Math.floor(rnd()*N),until:now+260};lastShim=now}
+  for(let i=0;i<spawned;i++){
+    const p=ORDER[i];if(p.t0===null)p.t0=now;
+    const f=Math.min(ANIM,(now-p.t0)/TICK),u=clamp(f/ANIM),e=1-(1-u)**3,c=p.color;
+    const x=400+p.x,y=400-p.y,done=u>=1;
+    if(!done)allDone=false;
+    const px=x+(done?0:p.dx*(1-e)),py=y-(done?0:(1-e)*LIFT);
+    text(p.text,x+2,y+3,p.size,mix(BG,dim(c,.3),e));
+    text(p.text,px,py,p.size+1,mix(BG,dim(c,.2),e*e));
+    let col;
+    if(done)col=c;else{const fl=.75*Math.sin(Math.PI*clamp((u-.55)/.45));col=mix(mix(BG,c,e**1.5),FLASH,fl)}
+    if(shimmer&&shimmer.i===i&&now<shimmer.until)col=mix(c,FLASH,.6);
+    text(p.text,px,py,p.size,col);
+  }
+  requestAnimationFrame(frame);
+}
+cv.addEventListener("click",reset);
+reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
